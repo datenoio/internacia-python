@@ -7,6 +7,8 @@ A Python SDK for accessing [internacia-db](https://github.com/datenoio/internaci
 - 🌍 **Countries Data**: Access comprehensive country information including codes, names, currencies, languages, and more
 - 🏛️ **International Blocks**: Query international organizations, alliances, and unions
 - 🤝 **Trade Agreements**: FTAs, customs unions and their parties (internacia-db 5.0 and later)
+- 🧹 **Country normalization**: Match messy country names and codes (any language, retired codes, `Korea, Republic of` style) to ISO 3166-1, with a match type to review
+- 🤖 **Agent skill and MCP server**: A Claude plugin and an Agent Skills skill for AI agents (see [Agent skill and Claude plugin](#agent-skill-and-claude-plugin))
 - 🔍 **Fuzzy Search**: Multi-language search supporting partial matches across names, codes, acronyms, and names in other languages
 - 🚀 **Thread-Safe**: Built on DuckDB with thread-safe connection handling
 - 🌐 **Multi-Language**: Search works across all languages supported in the dataset
@@ -17,6 +19,7 @@ A Python SDK for accessing [internacia-db](https://github.com/datenoio/internaci
 
 | internacia (SDK) | internacia-db data | duckdb | Python |
 |---|---|---|---|
+| 0.7.x | 3.x, 4.x and 5.x (contract 3.x, 4.x or 5.x; tested against 5.3.0) | `>=1.5.4,<3` | `>=3.11` |
 | 0.6.x | 3.x, 4.x and 5.x (contract 3.x, 4.x or 5.x; tested against 5.3.0) | `>=1.5.4,<3` | `>=3.11` |
 | 0.5.x | 3.x and 4.x (contract 3.x or 4.x; tested against 4.4.0) | `>=1.5.4,<3` | `>=3.11` |
 | 0.4.x | 3.x (contract 3.x; tested against 3.1.0) | `>=1.5.4,<3` | `>=3.11` |
@@ -175,6 +178,27 @@ client.countries.get_regions(); client.countries.get_region("ECS")
 ```
 
 
+### Normalizing country names and codes
+
+`client.countries.normalize(value)` matches one value from messy data to a country: ISO
+alpha-2, alpha-3 or numeric codes (`"4"` is `004`), retired codes (`KV` → `XK`), then every
+known name in any language, ignoring case, accents, punctuation, `&`/`and`, `St.`/`Saint` and
+list-style order (`Korea, Republic of`, `Korea (the Republic of)`).
+
+```python
+client.countries.normalize("Côte d’Ivoire")
+# {"input": "Côte d’Ivoire", "match": "name", "code": "CI", "iso3code": "CIV",
+#  "name": "Cote d'Ivoire", "code_status": "official_iso3166_1", "candidates": ["CI"]}
+client.countries.normalize("Congo")["candidates"]   # ["CD", "CG"], match "ambiguous"
+client.countries.normalize("England")["match"]      # "none": not a country
+```
+
+`match` is `code`, `iso3`, `numeric`, `alias` or `name` for a sure match, `partial` when the
+name only matched after dropping text or as whole words of a longer name (`Great Britain` →
+`GB`), `ambiguous` (several `candidates`, `code` None) or `none`. Review the last three before
+using them. The names are loaded once per client, so normalizing a whole column is fast; the
+agent skill has a script for CSV files (`plugins/internacia/skills/internacia/scripts/normalize_countries.py`).
+
 ### LLM tools
 
 `internacia.tools` turns the SDK into function-calling tools. Every public query method is a
@@ -212,8 +236,33 @@ internacia-mcp
 ```
 
 The server finds the database like the client does (`INTERNACIA_DB_PATH`,
-`INTERNACIA_DATA_VERSION` or the download cache); set them in the client's `env` block.
+`INTERNACIA_DATA_VERSION` or the download cache); set them in the client's `env` block. When
+there is none, it downloads the newest compatible release on first start (about 9 MB).
 `internacia.mcp_server.build_server(client)` returns the server for embedding.
+
+### Agent skill and Claude plugin
+
+[`plugins/internacia`](plugins/internacia) is a Claude Code plugin with the MCP server and the
+`internacia` skill: when to use which tool, how to normalize a country column and review the
+results, membership and trade agreement pitfalls, and DuckDB SQL examples. Install it in
+Claude Code (2.1.275 or later):
+
+```
+/plugin install internacia --marketplace datenoio/internacia-python
+```
+
+or, in older versions, `/plugin marketplace add datenoio/internacia-python` followed by
+`/plugin install internacia@internacia`. The MCP server runs with
+[`uvx`](https://docs.astral.sh/uv/), so `uv` must be installed. Its first start installs the
+SDK and DuckDB, then downloads the database; if the client gives up waiting, run
+`uvx --from "internacia[mcp]" internacia-mcp` once in a terminal (stop it with Ctrl+C) and
+restart the client.
+
+The skill follows the [Agent Skills](https://agentskills.io) format, so other agents can use
+it too: copy [`plugins/internacia/skills/internacia`](plugins/internacia/skills/internacia)
+into their skills folder (for example `~/.claude/skills/`, `~/.codex/skills/` or
+`.cursor/skills/`) and register the MCP server as above. Its tool reference is generated
+from the SDK: run `python scripts/generate_skill_tools.py` after changing a public method.
 
 ## Quick Start
 

@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "internacia": {
+      "command": "uvx",
+      "args": ["--from", "internacia[mcp]>=0.7", "internacia-mcp"]
+    }
+  }
+}

@@ -7,6 +7,33 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-11
+
+### Added
+- `client.countries.normalize(value)`: match a country code or name from messy data to one
+  country, with `CountryMatch` (`input`, `match`, `code`, `iso3code`, `name`, `code_status`,
+  `candidates`). It tries alpha-2, alpha-3 and numeric codes (`"4"` is `004`), retired codes
+  from `countries_aliases`, then every name in the database (`name`, `official_name`,
+  `common_names`, `other_names`, `native_names`) compared without case, accents,
+  punctuation, `&`/`and`, `St.`/`Saint` or a leading `The`, and list-style names turned around
+  (`Korea, Republic of`, `Korea (the Republic of)`). `match` is `partial` when a name only
+  matched after dropping a bracketed part or as whole words of a longer name, `ambiguous` when
+  several countries share it (`Congo`), and `none` otherwise. The names are indexed once per
+  client. The method is also an LLM and MCP tool, `countries_normalize`.
+- `plugins/internacia`: a Claude Code plugin (marketplace in `.claude-plugin/marketplace.json`)
+  with the MCP server, run through `uvx`, and the `internacia` Agent Skills skill: access paths,
+  normalization workflow, memberships and trade agreements guidance, a generated tool reference
+  (`scripts/generate_skill_tools.py`), DuckDB SQL examples, and
+  `scripts/normalize_countries.py` to normalize a CSV column or a list of values.
+  `tests/test_agent_skill.py` keeps the skill, the manifests and the SDK version in step;
+  `tests/integration/test_agent_skill.py` runs the script and the SQL examples.
+
+### Changed
+- `internacia-mcp` downloads the newest compatible database (or the `INTERNACIA_DATA_VERSION`
+  release) on first start when none is configured or cached. A missing `INTERNACIA_DB_PATH`
+  file is still an error.
+- The MCP server instructions point to `countries_normalize` for messy country values.
+
 ## [0.6.0] - 2026-11-22
 
 ### Added

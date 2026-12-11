@@ -240,6 +240,26 @@ class IdResolution(TypedDict):
     target_dataset: str | None
 
 
+class CountryMatch(TypedDict):
+    """Result of ``CountriesClient.normalize``: one input value matched to a country.
+
+    ``match`` says how the value matched: ``code`` (alpha-2), ``iso3``, ``numeric``,
+    ``alias`` (a retired code, e.g. ``KV``), ``name`` (a known name in any language, compared
+    without case, accents or punctuation), ``partial`` (a name that only matched after text
+    was dropped, or as a whole-word part of a longer name: review it), ``ambiguous`` (several
+    countries; ``code`` is None and ``candidates`` lists them) or ``none``. ``candidates`` holds
+    the alpha-2 codes of every country that matched.
+    """
+
+    input: str
+    match: str
+    code: str | None
+    iso3code: str | None
+    name: str | None
+    code_status: str | None
+    candidates: list[str]
+
+
 class CurrencyEntry(TypedDict):
     """A currency with the number of countries using it."""
 

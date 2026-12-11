@@ -25,3 +25,27 @@ def test_tools_match_the_llm_tool_schemas(mock_db_path):
         "scope_category",
         "blocktype",
     }
+
+
+def test_main_downloads_a_database_when_none_is_found(monkeypatch):
+    from internacia import mcp_server
+
+    calls = []
+    monkeypatch.setattr(mcp_server.Config, "get_db_path", classmethod(lambda cls: None))
+    monkeypatch.setattr(mcp_server, "download_database", lambda **kw: calls.append(kw))
+    server = type("Server", (), {"run": lambda self, transport: calls.append(transport)})
+    monkeypatch.setattr(mcp_server, "build_server", lambda: server())
+    mcp_server.main()
+    assert calls == [{"show_progress": False}, "stdio"]
+
+
+def test_main_uses_a_found_database(monkeypatch, mock_db_path):
+    from internacia import mcp_server
+
+    monkeypatch.setenv("INTERNACIA_DB_PATH", str(mock_db_path))
+    monkeypatch.setattr(mcp_server, "download_database", lambda **kw: pytest.fail("downloaded"))
+    runs = []
+    server = type("Server", (), {"run": lambda self, transport: runs.append(transport)})
+    monkeypatch.setattr(mcp_server, "build_server", lambda: server())
+    mcp_server.main()
+    assert runs == ["stdio"]

@@ -6,7 +6,8 @@ Run ``internacia-mcp`` (stdio transport) and register it in an MCP client, for e
 
 The tools are the same as ``internacia.tools``: one per public SDK query method plus
 ``country_lookup`` and ``intblock_lookup``. The database is found the usual way
-(``INTERNACIA_DB_PATH``, ``INTERNACIA_DATA_VERSION`` or the download cache).
+(``INTERNACIA_DB_PATH``, ``INTERNACIA_DATA_VERSION`` or the download cache) and downloaded
+on first start when there is none.
 """
 
 import inspect
@@ -15,13 +16,17 @@ from typing import Any
 
 from internacia import tools
 from internacia.client import InternaciaClient
+from internacia.config import Config
+from internacia.downloader import download_database
 from internacia.version import __version__
 
 INSTRUCTIONS = (
     "Reference data about countries and international organizations (internacia-db). "
     "Use country codes (ISO 3166-1 alpha-2) and intblock ids as join keys; memberships are "
     "current unless a tool's current_only argument is false. Trade agreements (FTAs, customs "
-    "unions) are in the trade_agreements tools; their ids match intblock ids where both exist."
+    "unions) are in the trade_agreements tools; their ids match intblock ids where both exist. "
+    "To map country names or codes from messy data to ISO codes, use countries_normalize and "
+    "check results whose match is partial, ambiguous or none."
 )
 
 
@@ -86,7 +91,15 @@ def build_server(client: InternaciaClient | None = None) -> Any:
 
 
 def main() -> None:
-    """Entry point of ``internacia-mcp``: serve over stdio."""
+    """
+    Entry point of ``internacia-mcp``: serve over stdio.
+
+    When no database is configured or cached, the newest compatible release (or the one
+    pinned with ``INTERNACIA_DATA_VERSION``) is downloaded first, so the server works on a
+    fresh machine. A missing ``INTERNACIA_DB_PATH`` file is an error, not a download.
+    """
+    if Config.get_db_path() is None:
+        download_database(show_progress=False)
     build_server().run("stdio")
 
 
