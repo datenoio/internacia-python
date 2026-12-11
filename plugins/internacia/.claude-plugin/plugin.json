@@ -1,0 +1,29 @@
+{
+  "name": "internacia",
+  "version": "0.7.0",
+  "description": "Normalize country names and codes to ISO 3166-1, and look up countries, international organizations, memberships and trade agreements from internacia-db.",
+  "author": {
+    "name": "Dateno",
+    "url": "https://github.com/datenoio"
+  },
+  "homepage": "https://github.com/datenoio/internacia-python/tree/main/plugins/internacia",
+  "repository": "https://github.com/datenoio/internacia-python",
+  "license": "MIT",
+  "keywords": [
+    "countries",
+    "iso-3166",
+    "international-organizations",
+    "trade-agreements",
+    "reference-data",
+    "normalization"
+  ],
+  "network": {
+    "hosts": [
+      "pypi.org",
+      "files.pythonhosted.org",
+      "github.com",
+      "release-assets.githubusercontent.com",
+      "api.github.com"
+    ]
+  }
+}

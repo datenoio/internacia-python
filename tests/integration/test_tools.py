@@ -29,6 +29,7 @@ SAMPLE_ARGS = {
     "topic_key": "economy",
     "year": 1945,
     "query": "France",
+    "value": "Deutschland",
     "limit": 3,
 }
 

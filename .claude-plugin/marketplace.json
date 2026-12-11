@@ -1,0 +1,18 @@
+{
+  "name": "internacia",
+  "owner": {
+    "name": "Dateno",
+    "url": "https://github.com/datenoio"
+  },
+  "metadata": {
+    "description": "Agent plugins for internacia-db reference data on countries and international organizations."
+  },
+  "plugins": [
+    {
+      "name": "internacia",
+      "source": "./plugins/internacia",
+      "description": "Normalize country names and codes to ISO 3166-1, and look up countries, international organizations, memberships and trade agreements from internacia-db.",
+      "category": "data"
+    }
+  ]
+}

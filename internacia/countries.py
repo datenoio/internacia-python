@@ -1,6 +1,9 @@
 """Countries data access module."""
 
 import logging
+import re
+import unicodedata
+from dataclasses import dataclass, field
 from typing import cast
 
 from internacia.aliases import resolve
@@ -8,6 +11,7 @@ from internacia.database import DatabaseManager
 from internacia.exceptions import ValidationError
 from internacia.models import (
     Country,
+    CountryMatch,
     Currency,
     CurrencyEntry,
     IdResolution,
@@ -19,6 +23,70 @@ from internacia.models import (
 from internacia.views import relation
 
 logger = logging.getLogger(__name__)
+
+# Every name a country is known by: the World Bank style ``name``, the official name, common
+# names, names in other languages and names in the country's own languages.
+COUNTRY_NAMES_SQL = """
+SELECT code, v FROM (
+    SELECT code, name AS v FROM countries
+    UNION ALL SELECT code, official_name FROM countries
+    UNION ALL SELECT code, UNNEST(common_names) FROM countries
+    UNION ALL SELECT code, UNNEST(other_names).name FROM countries
+    UNION ALL SELECT code, UNNEST(map_values(native_names)).common FROM countries
+    UNION ALL SELECT code, UNNEST(map_values(native_names)).official FROM countries
+) WHERE v IS NOT NULL
+"""
+
+# Shortest name key a partial (whole-word) match may rest on, so "uk" or "drc" inside a
+# longer text does not count.
+_MIN_PARTIAL_KEY = 4
+
+
+def _name_key(text: str) -> str:
+    """
+    Comparison key of a country name.
+
+    Case, accents, punctuation, ``&`` versus ``and``, ``St.`` versus ``Saint`` and a leading
+    ``The`` are ignored: ``"St. Kitts & Nevis"`` and ``"Saint Kitts and Nevis"`` share a key.
+    """
+    text = unicodedata.normalize("NFKD", text)
+    text = "".join(ch for ch in text if not unicodedata.combining(ch)).casefold()
+    text = text.replace("&", " and ")
+    text = re.sub(r"[.'’‘`]", "", text)
+    words = re.sub(r"[\W_]+", " ", text).split()
+    if words and words[0] == "the":
+        words = words[1:]
+    return " ".join("saint" if w == "st" else w for w in words)
+
+
+def _name_variants(text: str) -> list[tuple[str, bool]]:
+    """
+    ``(rewritten name, exact)`` pairs to try in order.
+
+    List-style names are turned around: ``"Korea, Republic of"`` and ``"Korea (the Republic
+    of)"`` become ``"Republic of Korea"``. Dropping a bracketed suffix (``"Kosovo (under
+    UNSCR 1244)"`` → ``"Kosovo"``) loses text, so it is not exact.
+    """
+    variants = [(text, True)]
+    head, sep, tail = text.rpartition(",")
+    if sep and head.strip() and tail.strip():
+        variants.append((f"{tail} {head}", True))
+    bracket = re.fullmatch(r"(.+?)\s*\((.+)\)\s*", text)
+    if bracket:
+        variants.append((f"{bracket[2]} {bracket[1]}", True))
+        variants.append((bracket[1], False))
+    return variants
+
+
+@dataclass
+class _CountryIndex:
+    """Codes and name keys of every country, loaded once per client for ``normalize``."""
+
+    rows: dict[str, dict] = field(default_factory=dict)
+    by_iso3: dict[str, str] = field(default_factory=dict)
+    by_numeric: dict[str, str] = field(default_factory=dict)
+    by_name: dict[str, set[str]] = field(default_factory=dict)
+    aliases: dict[str, str] = field(default_factory=dict)
 
 
 class CountriesClient:
@@ -32,6 +100,7 @@ class CountriesClient:
             db_manager: Database manager instance
         """
         self._db = db_manager
+        self._index: _CountryIndex | None = None
 
     def get_by_code(self, code: str) -> Country | None:
         """
@@ -261,6 +330,107 @@ class CountriesClient:
         See ``IntblocksClient.resolve_id`` for the result fields.
         """
         return resolve(self._db, "countries", "code", "countries_aliases", code.upper())
+
+    def normalize(self, value: str) -> CountryMatch:
+        """
+        Match one country code or name from messy data to a country.
+
+        Tries ISO 3166-1 alpha-2, alpha-3 and numeric codes (``"4"`` is ``004``), retired codes
+        (``KV`` → ``XK``), then every known name in any language, compared without case,
+        accents or punctuation (``"Cote d'Ivoire"``, ``"Korea, Republic of"``, ``"Allemagne"``).
+        A name shared by several countries (``"Congo"``) is ``ambiguous``; a name that only
+        matched after dropping text or as whole words of a longer name is ``partial``. Review
+        ``partial``, ``ambiguous`` and ``none`` results instead of using them as they are.
+
+        Args:
+            value: A country code or name as it appears in the data, e.g. "UK", "Russie", "250"
+
+        Returns:
+            ``input``, ``match`` (``code``, ``iso3``, ``numeric``, ``alias``, ``name``,
+            ``partial``, ``ambiguous`` or ``none``), ``code``, ``iso3code``, ``name``,
+            ``code_status`` and ``candidates`` (alpha-2 codes of every matching country)
+
+        Raises:
+            ValidationError: If value is not a string
+
+        Example:
+            >>> client.countries.normalize("Korea, Republic of")["code"]
+            'KR'
+        """
+        if not isinstance(value, str):
+            raise ValidationError("value must be a string")
+        index = self._country_index()
+        text = value.strip()
+        token = text.upper()
+        codes: list[str] = []
+        match = "none"
+        if len(token) == 2 and token.isalpha() and token in index.rows:
+            codes, match = [token], "code"
+        elif len(token) == 3 and token.isalpha() and token in index.by_iso3:
+            codes, match = [index.by_iso3[token]], "iso3"
+        elif token.isdigit() and len(token) <= 3 and token.zfill(3) in index.by_numeric:
+            codes, match = [index.by_numeric[token.zfill(3)]], "numeric"
+        elif token in index.aliases:
+            target = index.aliases[token]
+            code = target if target in index.rows else index.by_iso3.get(target)
+            if code:
+                codes, match = [code], "alias"
+        if not codes and text:
+            codes, match = self._match_name(index, text)
+        row = index.rows[codes[0]] if len(codes) == 1 else {}
+        return {
+            "input": value,
+            "match": match,
+            "code": row.get("code"),
+            "iso3code": row.get("iso3code"),
+            "name": row.get("name"),
+            "code_status": row.get("code_status"),
+            "candidates": codes,
+        }
+
+    @staticmethod
+    def _match_name(index: _CountryIndex, text: str) -> tuple[list[str], str]:
+        """Countries whose names match ``text`` exactly or, failing that, as whole words."""
+        for variant, exact in _name_variants(text):
+            codes = sorted(index.by_name.get(_name_key(variant), ()))
+            if len(codes) > 1:
+                return codes, "ambiguous"
+            if codes:
+                return codes, "name" if exact else "partial"
+        key = _name_key(text)
+        if len(key) < _MIN_PARTIAL_KEY:
+            return [], "none"
+        padded = f" {key} "
+        found: dict[str, set[str]] = {}
+        for name, name_codes in index.by_name.items():
+            if len(name) >= _MIN_PARTIAL_KEY and (padded in f" {name} " or f" {name} " in padded):
+                found[name] = name_codes
+        # "Guinea-Bissau Embassy" contains "guinea bissau" and "guinea": keep the longest.
+        names = [n for n in found if not any(n != m and f" {n} " in f" {m} " for m in found)]
+        codes = sorted({code for name in names for code in found[name]})
+        if not codes:
+            return [], "none"
+        return codes, "partial" if len(codes) == 1 else "ambiguous"
+
+    def _country_index(self) -> _CountryIndex:
+        if self._index is None:
+            index = _CountryIndex()
+            for row in self._db.execute_query_dict("SELECT * FROM countries"):
+                code = row["code"]
+                index.rows[code] = row
+                if row.get("iso3code"):
+                    index.by_iso3[row["iso3code"]] = code
+                if row.get("numeric_code"):
+                    index.by_numeric[row["numeric_code"]] = code
+            for code, name in self._db.execute_query(COUNTRY_NAMES_SQL):
+                key = _name_key(name)
+                if key:
+                    index.by_name.setdefault(key, set()).add(code)
+            if self._db.has_relation("countries_aliases"):
+                query = "SELECT alias, target FROM countries_aliases WHERE target IS NOT NULL"
+                index.aliases = dict(self._db.execute_query(query))
+            self._index = index
+        return self._index
 
     def get_currencies(self) -> list[CurrencyEntry]:
         """All currencies used by countries, with ``country_count``, ordered by code."""
