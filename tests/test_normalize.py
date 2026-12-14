@@ -3,9 +3,11 @@
 import duckdb
 import pytest
 
+from internacia import InternaciaClient
 from internacia.countries import CountriesClient, _name_key
 from internacia.database import DatabaseManager
 from internacia.exceptions import ValidationError
+from internacia.tools import call_tool
 
 SCHEMA = """
 CREATE TABLE countries (
@@ -136,3 +138,15 @@ def test_name_key():
     assert _name_key("Guinea-Bissau") == "guinea bissau"
     assert _name_key("Côte d’Ivoire") == _name_key("Cote d'Ivoire") == "cote divoire"
     assert _name_key("中国") == "中国"
+
+
+def test_country_lookup_remaps_retired_alpha2_and_alpha3_codes(tmp_path):
+    path = tmp_path / "countries.duckdb"
+    _client(path)
+    client = InternaciaClient(db_path=path, check_contract=False)
+    for args in ({"code": "KV"}, {"code": "KSV"}, {"iso3code": "KSV"}, {"iso3code": "xkx"}):
+        assert call_tool(client, "country_lookup", args)["code"] == "XK", args
+    assert call_tool(client, "country_lookup", {"code": "DEU"})["code"] == "DE"
+    # Names are for the name argument: "UK" is not a code.
+    assert call_tool(client, "country_lookup", {"code": "UK"}) is None
+    assert call_tool(client, "country_lookup", {"iso3code": "XXX"}) is None

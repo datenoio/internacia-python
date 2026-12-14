@@ -67,6 +67,9 @@ def test_every_tool_runs_and_returns_json(client: InternaciaClient, schema: dict
 
 def test_lookup_tools(client: InternaciaClient) -> None:
     assert call_tool(client, "country_lookup", {"name": "Deutschland"})[0]["code"] == "DE"
+    if client.countries.resolve_code("KSV")["id"]:
+        assert call_tool(client, "country_lookup", {"code": "KSV"})["code"] == "XK"
+        assert call_tool(client, "country_lookup", {"iso3code": "KSV"})["code"] == "XK"
     assert call_tool(client, "intblock_lookup", {"id": "nato"})["id"] == "NATO"
     with pytest.raises(ValueError):
         call_tool(client, "intblock_lookup", {})

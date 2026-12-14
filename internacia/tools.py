@@ -138,13 +138,19 @@ def _method_tool(client_name: str, method_name: str, method: Callable) -> Tool:
     return Tool(f"{client_name}_{method_name}", summary, parameters, handler)
 
 
+def _country_by_code(client: InternaciaClient, code: str) -> Any:
+    """The country for a current or retired alpha-2 or alpha-3 code (``KSV`` → ``XK``)."""
+    match = client.countries.normalize(code)
+    if match["code"] is None or match["match"] not in ("code", "iso3", "alias"):
+        return None
+    return client.countries.get_by_code(match["code"])
+
+
 def _country_lookup(client: InternaciaClient, **kwargs: Any) -> Any:
-    countries = client.countries
     if kwargs.get("code"):
-        resolved = countries.resolve_code(kwargs["code"])
-        return countries.get_by_code(resolved["id"]) if resolved["id"] else None
+        return _country_by_code(client, kwargs["code"])
     if kwargs.get("iso3code"):
-        return countries.get_by_iso3(kwargs["iso3code"])
+        return _country_by_code(client, kwargs["iso3code"])
     if kwargs.get("name"):
         results = client.search.search_countries(kwargs["name"], limit=10)
         if kwargs.get("official_iso_only"):
@@ -183,7 +189,7 @@ COMPOSITE_TOOLS = [
     Tool(
         "country_lookup",
         "Look up a country or territory by ISO 3166-1 alpha-2 code, alpha-3 code or name. "
-        "Retired codes are remapped (KV -> XK).",
+        "Retired codes are remapped (KV -> XK, KSV -> XKX).",
         {
             "type": "object",
             "properties": {
