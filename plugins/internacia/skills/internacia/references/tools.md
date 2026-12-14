@@ -8,7 +8,7 @@ otherwise; ids are case-insensitive. Arguments marked `?` are optional.
 
 ## Lookups
 
-- `country_lookup(code?: string, iso3code?: string, name?: string, official_iso_only?: boolean)`: Look up a country or territory by ISO 3166-1 alpha-2 code, alpha-3 code or name. Retired codes are remapped (KV -> XK).
+- `country_lookup(code?: string, iso3code?: string, name?: string, official_iso_only?: boolean)`: Look up a country or territory by ISO 3166-1 alpha-2 code, alpha-3 code or name. Retired codes are remapped (KV -> XK, KSV -> XKX).
   - `code`: ISO 3166-1 alpha-2 code, e.g. FR.
   - `iso3code`: ISO 3166-1 alpha-3 code, e.g. FRA.
   - `name`: Country name in any language.

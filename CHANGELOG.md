@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.7.1] - 2026-12-14
+
+### Fixed
+- `country_lookup` (LLM and MCP tool) remaps retired alpha-3 codes. `code="KSV"` raised
+  `ValidationError` (the alias target `XKX` was passed to the alpha-2 lookup) and
+  `iso3code="KSV"` returned None; both now return Kosovo (`XK`). Both arguments go through
+  `countries.normalize` and accept only code matches (alpha-2, alpha-3 or a retired code), so a
+  name such as `UK` still returns None there.
+
 ## [0.7.0] - 2026-12-11
 
 ### Added
